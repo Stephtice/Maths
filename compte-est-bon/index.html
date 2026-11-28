@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LE COMPTE EST BON — jeu de calcul mental</title>
-<!-- Règles : un curseur (0 à 50) fixe la borne max, la cible est tirée au hasard entre 0 et cette borne ; 5 dés de 1 à 6 sont lancés. Avec les 4 opérations (+ − × ÷), l'utilisateur combine les dés pour obtenir la cible : clique un dé, une opération, puis un autre dé — les deux dés utilisés sont effacés et remplacés par le résultat. Quand un jeton vaut la cible, il gagne autant de points que de dés utilisés dans le calcul. Division : seulement si le résultat est entier ; soustraction : pas de résultat négatif. -->
+<!-- Règles : un curseur (0 à 50) fixe la borne max, la cible est tirée au hasard entre 0 et cette borne ; 5 dés de 1 à 6 sont lancés. Avec les 4 opérations (+ − × ÷), l'utilisateur combine les dés pour obtenir la cible : clique un dé, une opération, puis un autre dé — les deux dés utilisés sont effacés et remplacés par le résultat. Dès qu'un jeton vaut la cible, le bouton Valider rapporte autant de points que de dés utilisés dans ce calcul ; on peut continuer à calculer (ex. 11 + 0) pour valider un calcul plus gros. Division : seulement si le résultat est entier ; soustraction : pas de résultat négatif. -->
 <style>
   :root {
     --bg:#040814; --panel:#0a1228; --line:#1b2a4d;
@@ -116,6 +116,7 @@
   .de .val { font-size: 1.45rem; font-weight: 700; line-height: 1.15; }
   .de .expr { font-size: .55rem; color: var(--dim); max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .de.actif { border-color: var(--lime); box-shadow: 0 0 18px rgba(184,255,62,.7), inset 0 0 10px rgba(255,255,255,.25); }
+  .de.cible { border-color: var(--neon); box-shadow: 0 0 16px rgba(62,242,255,.55); }
   .de.gagne { border-color: var(--lime); background: rgba(184,255,62,.15); box-shadow: 0 0 22px rgba(184,255,62,.6); color: var(--lime); }
 
   #expression { min-height: 1.5em; font-size: 1.1rem; font-weight: 700; color: var(--text); text-align: center; }
@@ -178,8 +179,10 @@
   (déplace le curseur ou clique sur «&nbsp;Tirer la cible&nbsp;»).
   <b>5 dés de 1 à 6</b> sont lancés. Avec les <b>4 opérations</b> (+ − × ÷), combine les dés pour obtenir la cible&nbsp;:
   clique un dé, une opération, puis un autre dé — <b>les deux dés utilisés sont effacés et remplacés par le résultat</b>.
-  Quand un jeton vaut la cible (bouton <b>Valider</b>, ou directement après un calcul), tu gagnes
-  <b>autant de points que de dés utilisés dans le calcul</b>.
+  Dès qu'un jeton vaut la cible, clique sur <b>Valider</b> : tu gagnes
+  <b>autant de points que de dés utilisés dans ce calcul</b>.
+  Tu peux aussi <b>continuer à calculer</b> (ex. <b>11 + 0</b>) pour utiliser plus de dés,
+  puis valider un calcul plus gros : la partie ne s'arrête pas à la première cible trouvée.
   Division&nbsp;: seulement si le résultat est un nombre entier. Soustraction&nbsp;: pas de résultat négatif.
   <details>
     <summary>Exemple</summary>
@@ -248,7 +251,7 @@
   var SIGNES = { '+': '+', '-': '−', '*': '×', '/': '÷' };
 
   var borne, cible, des, desInitiaux, score, manchesGagnees;
-  var selId, opSel, mancheGagnee, prochainId;
+  var selId, opSel, prochainId;
 
   var $ = function (id) { return document.getElementById(id); };
   var borneEl = $('borne'), borneValEl = $('borne-val');
@@ -276,7 +279,6 @@
 
   function tirerCible() {
     cible = alea(borne + 1);
-    mancheGagnee = false;
     etiquetteCibleEl.textContent = 'Cible (0 – ' + borne + ')';
     if (cible === null) {
       cibleGrosseEl.textContent = '—';
@@ -304,7 +306,7 @@
     des = desInitiaux.map(function (v) {
       return { id: prochainId++, val: v, expr: String(v), poids: 1 };
     });
-    selId = null; opSel = null; mancheGagnee = false;
+    selId = null; opSel = null;
     exprEl.textContent = '';
     render();
   }
@@ -346,44 +348,52 @@
     des.splice(indexA, 0, nouveau);
     exprEl.textContent = A.expr + ' ' + SIGNES[op] + ' ' + B.expr + ' = ' + res;
     selId = null; opSel = null;
-    if (res === cible) gagner(nouveau);
-    else message('', null);
+    if (res === cible) {
+      message('🎯 ' + res + ' = la cible ! « Valider » rapporte ' + nouveau.poids +
+        ' point' + (nouveau.poids > 1 ? 's' : '') + ' — ou continue pour utiliser plus de dés (ex. ' + res + ' + 0).', 'info');
+    } else message('', null);
     render();
   }
 
-  function gagner(jeton) {
-    mancheGagnee = true;
-    score += jeton.poids;
-    manchesGagnees.push({ expr: jeton.expr, cible: cible, poids: jeton.poids });
-    message('🎉 Compte est bon ! ' + jeton.expr + ' = ' + cible + ' → +' + jeton.poids +
-      ' point' + (jeton.poids > 1 ? 's' : '') + ' (' + jeton.poids + ' dé' + (jeton.poids > 1 ? 's' : '') +
-      ' utilisé' + (jeton.poids > 1 ? 's' : '') + '). Nouvelle manche !', 'ok');
-    majManches();
-  }
-
   function valider() {
-    if (mancheGagnee) { message('Manche déjà gagnée — lance une nouvelle manche !', 'info'); return; }
+    var meilleur = null;
     for (var i = 0; i < des.length; i++) {
-      if (des[i].val === cible) { gagner(des[i]); render(); return; }
+      var j = des[i];
+      if (j.val === cible && !j.compte && (!meilleur || j.poids > meilleur.poids)) meilleur = j;
     }
-    message('Aucun jeton ne vaut la cible (' + cible + ') pour l\'instant — continue les calculs !', 'ko');
+    if (!meilleur) {
+      var existe = des.some(function (j) { return j.val === cible; });
+      message(existe
+        ? 'Ce jeton a déjà été compté — continue les calculs ou lance une nouvelle manche !'
+        : 'Aucun jeton ne vaut la cible (' + cible + ') pour l\'instant — continue les calculs !', existe ? 'info' : 'ko');
+      return;
+    }
+    meilleur.compte = true;
+    score += meilleur.poids;
+    manchesGagnees.push({ expr: meilleur.expr, cible: cible, poids: meilleur.poids });
+    message('🎉 Compte est bon ! ' + meilleur.expr + ' = ' + cible + ' → +' + meilleur.poids +
+      ' point' + (meilleur.poids > 1 ? 's' : '') + ' (' + meilleur.poids + ' dé' + (meilleur.poids > 1 ? 's' : '') +
+      ' utilisé' + (meilleur.poids > 1 ? 's' : '') + '). Tu peux continuer à calculer !', 'ok');
+    majManches();
+    render();
   }
 
   function onJetonClick(id) {
-    if (mancheGagnee) { message('Manche déjà gagnée — lance une nouvelle manche !', 'info'); return; }
     if (selId !== null && opSel !== null && id !== selId) { appliquer(selId, opSel, id); return; }
     selId = (selId === id) ? null : id;
     render();
   }
 
   function onOpClick(op) {
-    if (mancheGagnee) { message('Manche déjà gagnée — lance une nouvelle manche !', 'info'); return; }
     opSel = (opSel === op) ? null : op;
     render();
   }
 
   function consigneActuelle() {
-    if (mancheGagnee) return 'Manche gagnée ! Clique sur « Nouvelle manche ».';
+    for (var i = 0; i < des.length; i++) {
+      if (des[i].val === cible && !des[i].compte)
+        return '🎯 Un jeton vaut la cible : « Valider » rapporte ' + des[i].poids + ' point' + (des[i].poids > 1 ? 's' : '') + ' !';
+    }
     if (selId !== null && opSel !== null) return 'Clique sur un deuxième dé.';
     if (opSel !== null) return 'Clique sur le premier dé.';
     if (selId !== null) return 'Choisis une opération (+ − × ÷).';
@@ -395,7 +405,8 @@
     des.forEach(function (j) {
       var b = document.createElement('button');
       b.type = 'button';
-      b.className = 'de' + (j.id === selId ? ' actif' : '') + (mancheGagnee && j.val === cible ? ' gagne' : '');
+      b.className = 'de' + (j.id === selId ? ' actif' : '') +
+        (j.compte ? ' gagne' : '') + (!j.compte && j.val === cible ? ' cible' : '');
       b.title = j.expr + (j.poids > 1 ? ' — ' + j.poids + ' dés utilisés' : '');
       var haut = document.createElement('span');
       haut.className = 'haut';
@@ -413,7 +424,6 @@
     var boutons = opsEl.querySelectorAll('button.op');
     for (var i = 0; i < boutons.length; i++) {
       var b = boutons[i];
-      b.disabled = mancheGagnee;
       if (opSel === b.dataset.op) b.classList.add('actif'); else b.classList.remove('actif');
     }
     consigneEl.textContent = consigneActuelle();
